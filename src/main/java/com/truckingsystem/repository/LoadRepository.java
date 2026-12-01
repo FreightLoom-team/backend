@@ -22,4 +22,6 @@ public interface LoadRepository extends Repository<Load, UUID> {
             @Param("loadId") UUID loadId, @Param("companyId") UUID companyId);
 
     List<Load> findAllByCompanyId(UUID companyId);
+
+    List<Load> findAllByCompanyIdOrderByCreatedAtDesc(UUID companyId);
 }

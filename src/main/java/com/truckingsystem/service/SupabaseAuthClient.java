@@ -1,8 +1,11 @@
 package com.truckingsystem.service;
 
 import com.truckingsystem.common.EmailAlreadyRegisteredException;
+import com.truckingsystem.common.EmailNotConfirmedException;
 import com.truckingsystem.common.ExternalIdentityProviderException;
+import com.truckingsystem.common.InvalidCredentialsException;
 import com.truckingsystem.common.InvalidSignUpRequestException;
+import com.truckingsystem.pojo.SignInRequest;
 import com.truckingsystem.pojo.SignUpRequest;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -96,6 +99,101 @@ public class SupabaseAuthClient {
         return new SupabaseUser(userId.toString(), user.get("email").asText(), accessToken);
     }
 
+    public SupabaseUser getConfirmedUser(String accessToken) {
+        JsonNode user;
+        try {
+            user = restClient.get()
+                    .uri(baseUrl + "/auth/v1/user")
+                    .header("apikey", apiKey)
+                    .header("Authorization", "Bearer " + accessToken)
+                    .retrieve()
+                    .body(JsonNode.class);
+        } catch (RestClientResponseException exception) {
+            throw new ExternalIdentityProviderException(
+                    "Supabase could not verify the authenticated user (HTTP "
+                            + exception.getStatusCode().value() + ")",
+                    exception);
+        } catch (RuntimeException exception) {
+            if (exception instanceof ExternalIdentityProviderException) {
+                throw exception;
+            }
+            throw new ExternalIdentityProviderException("Could not reach Supabase Auth", exception);
+        }
+
+        if (user == null || !user.hasNonNull("id") || !user.hasNonNull("email")) {
+            throw new ExternalIdentityProviderException("Supabase Auth returned an incomplete user profile");
+        }
+        UUID userId;
+        try {
+            userId = UUID.fromString(user.get("id").asText());
+        } catch (IllegalArgumentException exception) {
+            throw new ExternalIdentityProviderException("Supabase Auth returned an invalid user ID", exception);
+        }
+
+        return new SupabaseUser(userId.toString(), user.get("email").asText(), null);
+    }
+
+    public SupabaseUser signIn(SignInRequest request) {
+        JsonNode response;
+        try {
+            response = restClient.post()
+                    .uri(baseUrl + "/auth/v1/token?grant_type=password")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header("apikey", apiKey)
+                    .body(Map.of(
+                            "email", request.email().trim(),
+                            "password", request.password()))
+                    .retrieve()
+                    .body(JsonNode.class);
+        } catch (RestClientResponseException exception) {
+            String providerMessage = extractProviderMessage(exception.getResponseBodyAsString());
+            if (providerMessage.toLowerCase().contains("email not confirmed")) {
+                throw new EmailNotConfirmedException();
+            }
+            if (exception.getStatusCode().value() == 400
+                    || exception.getStatusCode().value() == 401) {
+                throw new InvalidCredentialsException();
+            }
+            throw new ExternalIdentityProviderException(
+                    "Supabase Auth rejected sign-in (HTTP " + exception.getStatusCode().value()
+                            + "): " + providerMessage,
+                    exception);
+        } catch (RuntimeException exception) {
+            if (exception instanceof EmailNotConfirmedException
+                    || exception instanceof InvalidCredentialsException
+                    || exception instanceof ExternalIdentityProviderException) {
+                throw exception;
+            }
+            throw new ExternalIdentityProviderException("Could not reach Supabase Auth", exception);
+        }
+
+        JsonNode user = response == null ? null : response.get("user");
+        if (user == null || !user.hasNonNull("id") || !user.hasNonNull("email")) {
+            throw new ExternalIdentityProviderException("Supabase Auth returned an incomplete sign-in response");
+        }
+        UUID userId;
+        try {
+            userId = UUID.fromString(user.get("id").asText());
+        } catch (IllegalArgumentException exception) {
+            throw new ExternalIdentityProviderException("Supabase Auth returned an invalid user ID", exception);
+        }
+        if (!user.hasNonNull("email_confirmed_at") && !user.hasNonNull("confirmed_at")) {
+            throw new EmailNotConfirmedException();
+        }
+        if (!response.hasNonNull("access_token") || !response.hasNonNull("refresh_token")) {
+            throw new ExternalIdentityProviderException("Supabase Auth returned incomplete session tokens");
+        }
+
+        return new SupabaseUser(
+                userId.toString(),
+                user.get("email").asText(),
+                response.get("access_token").asText(),
+                response.get("refresh_token").asText(),
+                response.hasNonNull("expires_in") ? response.get("expires_in").asLong() : null,
+                response.hasNonNull("token_type") ? response.get("token_type").asText() : "bearer",
+                true);
+    }
+
     private String effectiveSignupEmail(String requestedEmail) {
         if (requestedEmail != null) {
             String trimmed = requestedEmail.trim();
@@ -130,6 +228,16 @@ public class SupabaseAuthClient {
         return sanitized.substring(0, Math.min(sanitized.length(), 300));
     }
 
-    public record SupabaseUser(String subject, String email, String accessToken) {
+    public record SupabaseUser(
+            String subject,
+            String email,
+            String accessToken,
+            String refreshToken,
+            Long expiresIn,
+            String tokenType,
+            boolean emailConfirmed) {
+        public SupabaseUser(String subject, String email, String accessToken) {
+            this(subject, email, accessToken, null, null, null, true);
+        }
     }
 }
