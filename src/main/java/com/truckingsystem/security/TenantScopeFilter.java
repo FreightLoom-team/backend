@@ -18,6 +18,7 @@ import java.util.UUID;
 @Component
 public class TenantScopeFilter extends OncePerRequestFilter {
     private static final String COMPANY_CLAIM = "company_id";
+    private static final String COMPANY_HEADER = "X-Company-Id";
 
     private final TenantAccessService tenantAccessService;
 
@@ -29,7 +30,13 @@ public class TenantScopeFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getServletPath();
         return path.equals("/actuator/health") || path.startsWith("/actuator/health/")
-                || path.equals("/api/v1/auth/signup");
+                || path.startsWith("/v3/api-docs")
+                || path.startsWith("/swagger-ui")
+                || path.equals("/api/v1/auth/signup")
+                || path.equals("/api/v1/auth/signin")
+                || (request.getMethod().equals("POST")
+                    && (path.equals("/api/v1/companies")
+                        || path.equals("/api/v1/company-memberships/join")));
     }
 
     @Override
@@ -43,7 +50,7 @@ public class TenantScopeFilter extends OncePerRequestFilter {
             return;
         }
 
-        UUID companyId = parseCompanyId(jwtAuthentication, response);
+        UUID companyId = parseCompanyId(jwtAuthentication, request, response);
         if (companyId == null) {
             return;
         }
@@ -63,15 +70,19 @@ public class TenantScopeFilter extends OncePerRequestFilter {
         }
     }
 
-    private UUID parseCompanyId(JwtAuthenticationToken authentication, HttpServletResponse response)
+    private UUID parseCompanyId(
+            JwtAuthenticationToken authentication, HttpServletRequest request, HttpServletResponse response)
             throws IOException {
         Object claim = authentication.getToken().getClaims().get(COMPANY_CLAIM);
-        if (!(claim instanceof String companyIdClaim)) {
+        String companyIdValue = claim instanceof String claimValue
+                ? claimValue
+                : request.getHeader(COMPANY_HEADER);
+        if (companyIdValue == null || companyIdValue.isBlank()) {
             writeForbidden(response);
             return null;
         }
         try {
-            return UUID.fromString(companyIdClaim);
+            return UUID.fromString(companyIdValue);
         } catch (IllegalArgumentException exception) {
             writeForbidden(response);
             return null;

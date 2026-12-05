@@ -2,14 +2,20 @@ package com.truckingsystem.service;
 
 import com.truckingsystem.common.TenantContext;
 import com.truckingsystem.entity.CompanyMembership;
+import com.truckingsystem.entity.CompanyRole;
 import com.truckingsystem.entity.MemberStatus;
+import com.truckingsystem.entity.UserAccount;
+import com.truckingsystem.entity.UserStatus;
+import com.truckingsystem.pojo.PendingMembershipResponse;
 import com.truckingsystem.repository.CompanyMembershipRepository;
+import com.truckingsystem.repository.UserAccountRepository;
 import com.truckingsystem.security.TenantDatabaseContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -23,9 +29,10 @@ import static org.mockito.Mockito.when;
 
 class CompanyMembershipServiceTest {
     private final CompanyMembershipRepository memberships = mock(CompanyMembershipRepository.class);
+    private final UserAccountRepository users = mock(UserAccountRepository.class);
     private final TenantDatabaseContext tenantDatabaseContext = mock(TenantDatabaseContext.class);
     private final CompanyMembershipService service =
-            new CompanyMembershipService(memberships, tenantDatabaseContext);
+            new CompanyMembershipService(memberships, users, tenantDatabaseContext);
 
     @AfterEach
     void clearTenantContext() {
@@ -69,5 +76,33 @@ class CompanyMembershipServiceTest {
 
         verify(memberships, never()).findByIdAndCompanyId(invitedId, companyId);
         verify(memberships, never()).save(any(CompanyMembership.class));
+    }
+
+    @Test
+    void listsPendingMembershipsOnlyForCompanyManagers() {
+        UUID companyId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        TenantContext.set(companyId, adminId);
+        CompanyMembership pending = new CompanyMembership();
+        UUID userId = UUID.randomUUID();
+        pending.setId(UUID.randomUUID());
+        pending.setCompanyId(companyId);
+        pending.setUserId(userId);
+        pending.setRole(CompanyRole.DRIVER);
+        pending.setStatus(MemberStatus.INVITED);
+        UserAccount user = new UserAccount();
+        user.setId(userId);
+        user.setFirstName("Taylor");
+        user.setLastName("Driver");
+        user.setEmail("driver@example.com");
+        when(memberships.existsByCompanyIdAndUserIdAndRoleInAndStatus(
+                eq(companyId), eq(adminId), any(), eq(MemberStatus.ACTIVE))).thenReturn(true);
+        when(memberships.findAllByCompanyIdAndStatusOrderByCreatedAtAsc(
+                companyId, MemberStatus.INVITED)).thenReturn(List.of(pending));
+        when(users.findAllById(List.of(userId))).thenReturn(List.of(user));
+
+        assertEquals(List.of(new PendingMembershipResponse(
+                pending.getId(), companyId, userId, "Taylor", "Driver",
+                "driver@example.com", CompanyRole.DRIVER, null)), service.listPendingMemberships());
     }
 }

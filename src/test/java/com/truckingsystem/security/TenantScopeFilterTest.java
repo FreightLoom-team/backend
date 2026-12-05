@@ -78,12 +78,61 @@ class TenantScopeFilterTest {
         assertTrue(TenantContext.current().isEmpty());
     }
 
+    @Test
+    void derivesCompanyFromHeaderWhenTokenHasNoCompanyClaimAndStillVerifiesMembership() throws Exception {
+        UUID companyId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        when(tenantAccessService.findActiveUserIdForCompany("oidc-user", companyId))
+                .thenReturn(Optional.of(userId));
+        SecurityContextHolder.getContext().setAuthentication(
+                new JwtAuthenticationToken(jwtWithoutCompanyClaim(), List.of()));
+
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Company-Id", companyId.toString());
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        boolean[] chainInvoked = {false};
+
+        filter.doFilter(request, response, (req, res) -> {
+            chainInvoked[0] = true;
+            TenantContext.Scope scope = TenantContext.current().orElseThrow();
+            assertEquals(companyId, scope.companyId());
+            assertEquals(userId, scope.userId());
+        });
+
+        assertTrue(chainInvoked[0]);
+        verify(tenantAccessService).findActiveUserIdForCompany("oidc-user", companyId);
+    }
+
+    @Test
+    void rejectsRequestWithoutCompanyClaimOrSelectionHeader() throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(
+                new JwtAuthenticationToken(jwtWithoutCompanyClaim(), List.of()));
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        boolean[] chainInvoked = {false};
+        filter.doFilter(new MockHttpServletRequest(), response, (req, res) -> chainInvoked[0] = true);
+
+        assertFalse(chainInvoked[0]);
+        assertEquals(403, response.getStatus());
+        assertTrue(response.getContentAsString().contains("Tenant access denied"));
+    }
+
     private Jwt jwt(UUID companyId) {
         Instant now = Instant.now();
         return Jwt.withTokenValue("test-token")
                 .header("alg", "ES256")
                 .subject("oidc-user")
                 .claim("company_id", companyId.toString())
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(60))
+                .build();
+    }
+
+    private Jwt jwtWithoutCompanyClaim() {
+        Instant now = Instant.now();
+        return Jwt.withTokenValue("test-token")
+                .header("alg", "ES256")
+                .subject("oidc-user")
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(60))
                 .build();
