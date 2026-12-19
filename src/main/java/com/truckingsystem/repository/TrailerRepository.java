@@ -7,5 +7,7 @@ import java.util.List;
 import java.util.UUID;
 
 public interface TrailerRepository extends Repository<Trailer, UUID> {
+    Trailer save(Trailer trailer);
+
     List<Trailer> findAllByCompanyIdOrderByTrailerNumber(UUID companyId);
 }

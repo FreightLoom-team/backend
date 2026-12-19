@@ -3,11 +3,20 @@ package com.truckingsystem.service;
 import com.truckingsystem.common.TenantContext;
 import com.truckingsystem.entity.CompanyMembership;
 import com.truckingsystem.entity.CompanyRole;
+import com.truckingsystem.entity.Company;
+import com.truckingsystem.entity.CompanyStatus;
+import com.truckingsystem.entity.Driver;
+import com.truckingsystem.entity.DriverStatus;
+import com.truckingsystem.entity.Truck;
+import com.truckingsystem.entity.TruckStatus;
 import com.truckingsystem.entity.MemberStatus;
 import com.truckingsystem.entity.UserAccount;
 import com.truckingsystem.entity.UserStatus;
 import com.truckingsystem.pojo.PendingMembershipResponse;
 import com.truckingsystem.repository.CompanyMembershipRepository;
+import com.truckingsystem.repository.CompanyRepository;
+import com.truckingsystem.repository.DriverRepository;
+import com.truckingsystem.repository.TruckRepository;
 import com.truckingsystem.repository.UserAccountRepository;
 import com.truckingsystem.security.TenantDatabaseContext;
 import org.junit.jupiter.api.AfterEach;
@@ -31,8 +40,11 @@ class CompanyMembershipServiceTest {
     private final CompanyMembershipRepository memberships = mock(CompanyMembershipRepository.class);
     private final UserAccountRepository users = mock(UserAccountRepository.class);
     private final TenantDatabaseContext tenantDatabaseContext = mock(TenantDatabaseContext.class);
+    private final CompanyRepository companies = mock(CompanyRepository.class);
+    private final DriverRepository drivers = mock(DriverRepository.class);
+    private final TruckRepository trucks = mock(TruckRepository.class);
     private final CompanyMembershipService service =
-            new CompanyMembershipService(memberships, users, tenantDatabaseContext);
+            new CompanyMembershipService(memberships, users, tenantDatabaseContext, companies, drivers, trucks);
 
     @AfterEach
     void clearTenantContext() {
@@ -104,5 +116,43 @@ class CompanyMembershipServiceTest {
         assertEquals(List.of(new PendingMembershipResponse(
                 pending.getId(), companyId, userId, "Taylor", "Driver",
                 "driver@example.com", CompanyRole.DRIVER, null)), service.listPendingMemberships());
+    }
+
+    @Test
+    void invitedUserCanAcceptOnlyTheirOwnCompanyInvitation() {
+        UUID companyId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        TenantContext.clear();
+        UserAccount user = new UserAccount();
+        user.setId(userId);
+        user.setStatus(UserStatus.ACTIVE);
+        Company company = new Company();
+        company.setId(companyId);
+        CompanyMembership invitation = new CompanyMembership();
+        invitation.setUserId(userId);
+        invitation.setCompanyId(companyId);
+        invitation.setRole(CompanyRole.DRIVER);
+        invitation.setStatus(MemberStatus.INVITED);
+        Driver driver = new Driver();
+        driver.setId(UUID.randomUUID());
+        driver.setStatus(DriverStatus.INACTIVE);
+        Truck truck = new Truck();
+        truck.setStatus(TruckStatus.INACTIVE);
+        when(users.findByExternalSubjectAndStatus("subject", UserStatus.ACTIVE))
+                .thenReturn(Optional.of(user));
+        when(companies.findByIdAndStatus(companyId, CompanyStatus.ACTIVE)).thenReturn(Optional.of(company));
+        when(memberships.findByCompanyIdAndUserId(companyId, userId)).thenReturn(Optional.of(invitation));
+        when(drivers.findByCompanyIdAndUserId(companyId, userId)).thenReturn(Optional.of(driver));
+        when(trucks.findAllByCompanyIdAndOwnerDriverId(companyId, driver.getId())).thenReturn(List.of(truck));
+
+        service.acceptInvitation("subject", companyId);
+
+        assertEquals(MemberStatus.ACTIVE, invitation.getStatus());
+        assertEquals(DriverStatus.ACTIVE, driver.getStatus());
+        assertEquals(TruckStatus.AVAILABLE, truck.getStatus());
+        verify(tenantDatabaseContext).activate(companyId);
+        verify(memberships).save(invitation);
+        verify(drivers).save(driver);
+        verify(trucks).save(truck);
     }
 }

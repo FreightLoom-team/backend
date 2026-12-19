@@ -1,6 +1,7 @@
 package com.truckingsystem.controller;
 
 import com.truckingsystem.pojo.CompanyOnboardingResponse;
+import com.truckingsystem.pojo.AcceptCompanyInvitationRequest;
 import com.truckingsystem.pojo.JoinCompanyRequest;
 import com.truckingsystem.pojo.PendingMembershipResponse;
 import com.truckingsystem.service.CompanyMembershipService;
@@ -37,7 +38,7 @@ public class CompanyMembershipController {
     }
 
     @PostMapping("/join")
-    @Operation(summary = "Request to join a company", description = "Submits a pending DRIVER or DISPATCHER membership request.")
+    @Operation(summary = "Legacy join request", description = "Deprecated. Use the company onboarding applications endpoint so an administrator can review profile details.")
     public ResponseEntity<CompanyOnboardingResponse> requestToJoin(
             @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody JoinCompanyRequest request) {
         return ResponseEntity.status(HttpStatus.ACCEPTED)
@@ -54,6 +55,14 @@ public class CompanyMembershipController {
     @Operation(summary = "Approve a join request", description = "Activates an invited membership in the selected company.")
     public ResponseEntity<Void> activate(@PathVariable UUID membershipId) {
         membershipService.activateInvitation(membershipId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/accept")
+    @Operation(summary = "Accept a company invitation", description = "Activates the signed-in user's pending company invitation after email confirmation.")
+    public ResponseEntity<Void> acceptInvitation(
+            @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody AcceptCompanyInvitationRequest request) {
+        membershipService.acceptInvitation(jwt.getSubject(), request.companyId());
         return ResponseEntity.noContent().build();
     }
 }

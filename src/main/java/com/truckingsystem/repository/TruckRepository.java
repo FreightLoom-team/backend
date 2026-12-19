@@ -14,6 +14,8 @@ import java.util.UUID;
 public interface TruckRepository extends Repository<Truck, UUID> {
     Truck save(Truck truck);
 
+    boolean existsByCompanyIdAndTruckNumber(UUID companyId, String truckNumber);
+
     Optional<Truck> findByIdAndCompanyId(UUID id, UUID companyId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -22,4 +24,6 @@ public interface TruckRepository extends Repository<Truck, UUID> {
             @Param("id") UUID id, @Param("companyId") UUID companyId);
 
     List<Truck> findAllByCompanyIdOrderByTruckNumber(UUID companyId);
+
+    List<Truck> findAllByCompanyIdAndOwnerDriverId(UUID companyId, UUID ownerDriverId);
 }

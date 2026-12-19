@@ -24,5 +24,12 @@ public interface CompanyMembershipRepository extends Repository<CompanyMembershi
     List<CompanyMembership> findAllByCompanyIdAndStatusOrderByCreatedAtAsc(
             UUID companyId, MemberStatus status);
 
+    List<CompanyMembership> findAllByUserIdAndStatusOrderByCreatedAtAsc(
+            UUID userId, MemberStatus status);
+
+    List<CompanyMembership> findAllByCompanyIdAndRoleAndStatus(
+            UUID companyId, CompanyRole role, MemberStatus status);
+
     Optional<CompanyMembership> findByIdAndCompanyId(UUID id, UUID companyId);
+
 }

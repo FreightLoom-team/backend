@@ -38,6 +38,9 @@ public class Truck extends AuditedEntity {
     @Column(name = "company_id", nullable = false, updatable = false)
     private UUID companyId;
 
+    @Column(name = "owner_driver_id")
+    private UUID ownerDriverId;
+
     @NotBlank
     @Size(max = 40)
     @Column(name = "truck_number", nullable = false, length = 40)

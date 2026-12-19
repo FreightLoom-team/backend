@@ -42,6 +42,7 @@ public class OpenApiConfiguration {
                     || path.equals("/api/v1/auth/signup")
                     || path.equals("/api/v1/auth/signin")
                     || path.equals("/api/v1/companies")
+                    || path.equals("/api/v1/companies/search")
                     || path.equals("/api/v1/company-memberships/join")) {
                 return;
             }

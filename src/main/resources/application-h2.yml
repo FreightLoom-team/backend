@@ -23,3 +23,5 @@ app:
 supabase:
   url: ${SUPABASE_URL:https://welbilsyzgcqdamgvpis.supabase.co}
   anon-key: ${SUPABASE_ANON_KEY:local-development-anon-key}
+  service-role-key: ${SUPABASE_SERVICE_ROLE_KEY:}
+  invite-redirect-url: ${SUPABASE_INVITE_REDIRECT_URL:}

@@ -5,26 +5,38 @@ import com.truckingsystem.common.InvalidCredentialsException;
 import com.truckingsystem.common.InvalidSignUpRequestException;
 import com.truckingsystem.entity.UserAccount;
 import com.truckingsystem.entity.UserStatus;
+import com.truckingsystem.entity.MemberStatus;
+import com.truckingsystem.entity.CompanyStatus;
+import com.truckingsystem.pojo.CompanyMembershipSummary;
 import com.truckingsystem.pojo.SignInRequest;
 import com.truckingsystem.pojo.SignInResponse;
 import com.truckingsystem.pojo.SignUpRequest;
 import com.truckingsystem.pojo.SignUpResponse;
 import com.truckingsystem.repository.UserAccountRepository;
+import com.truckingsystem.repository.CompanyMembershipRepository;
+import com.truckingsystem.repository.CompanyRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Locale;
 
 @Service
 public class AuthService {
     private final UserAccountRepository userAccountRepository;
     private final SupabaseAuthClient supabaseAuthClient;
+    private final CompanyMembershipRepository companyMembershipRepository;
+    private final CompanyRepository companyRepository;
 
     public AuthService(
             UserAccountRepository userAccountRepository,
-            SupabaseAuthClient supabaseAuthClient) {
+            SupabaseAuthClient supabaseAuthClient,
+            CompanyMembershipRepository companyMembershipRepository,
+            CompanyRepository companyRepository) {
         this.userAccountRepository = userAccountRepository;
         this.supabaseAuthClient = supabaseAuthClient;
+        this.companyMembershipRepository = companyMembershipRepository;
+        this.companyRepository = companyRepository;
     }
 
     @Transactional
@@ -84,6 +96,17 @@ public class AuthService {
             user = userAccountRepository.saveAndFlush(user);
         }
 
+        List<CompanyMembershipSummary> memberships = companyMembershipRepository
+                .findAllByUserIdAndStatusOrderByCreatedAtAsc(user.getId(), MemberStatus.ACTIVE)
+                .stream()
+                .map(membership -> companyRepository.findByIdAndStatus(
+                                membership.getCompanyId(), CompanyStatus.ACTIVE)
+                        .map(company -> new CompanyMembershipSummary(
+                                company.getId(), company.getDisplayName(), membership.getRole()))
+                        .orElse(null))
+                .filter(java.util.Objects::nonNull)
+                .toList();
+
         return new SignInResponse(
                 user.getId(),
                 user.getFirstName(),
@@ -93,6 +116,7 @@ public class AuthService {
                 identity.accessToken(),
                 identity.refreshToken(),
                 identity.expiresIn(),
-                identity.tokenType());
+                identity.tokenType(),
+                memberships);
     }
 }

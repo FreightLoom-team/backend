@@ -34,9 +34,13 @@ public class TenantScopeFilter extends OncePerRequestFilter {
                 || path.startsWith("/swagger-ui")
                 || path.equals("/api/v1/auth/signup")
                 || path.equals("/api/v1/auth/signin")
+                || path.equals("/api/v1/companies/search")
+                || (request.getMethod().equals("POST")
+                    && path.equals("/api/v1/company-memberships/accept"))
                 || (request.getMethod().equals("POST")
                     && (path.equals("/api/v1/companies")
-                        || path.equals("/api/v1/company-memberships/join")));
+                        || path.equals("/api/v1/company-memberships/join")
+                        || path.equals("/api/v1/company-onboarding/applications")));
     }
 
     @Override

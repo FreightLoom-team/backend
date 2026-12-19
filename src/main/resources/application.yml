@@ -31,6 +31,8 @@ security:
 supabase:
   url: https://blwluoqgxtzwmqabbaxi.supabase.co
   anon-key: sb_publishable_uRIlu2cu_ztXroCunoHTiA_O-9tzKSe
+  service-role-key: ${SUPABASE_SERVICE_ROLE_KEY:}
+  invite-redirect-url: ${SUPABASE_INVITE_REDIRECT_URL:}
 
 management:
   endpoints:

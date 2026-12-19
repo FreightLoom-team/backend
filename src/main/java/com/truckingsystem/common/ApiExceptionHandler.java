@@ -47,6 +47,12 @@ public class ApiExceptionHandler {
         return problem(HttpStatus.BAD_GATEWAY, exception.getMessage());
     }
 
+    @ExceptionHandler(IdentityProviderConfigurationException.class)
+    ResponseEntity<ProblemDetail> handleIdentityProviderConfiguration(
+            IdentityProviderConfigurationException exception) {
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage());
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<ProblemDetail> handleIntegrityViolation(DataIntegrityViolationException exception) {
         return problem(HttpStatus.CONFLICT, "A record with the supplied unique value already exists");

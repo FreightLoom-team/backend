@@ -9,10 +9,14 @@ import com.truckingsystem.entity.EmploymentType;
 import com.truckingsystem.entity.MemberStatus;
 import com.truckingsystem.entity.Truck;
 import com.truckingsystem.entity.TruckStatus;
+import com.truckingsystem.entity.Trailer;
+import com.truckingsystem.entity.TrailerStatus;
 import com.truckingsystem.pojo.DriverRequest;
+import com.truckingsystem.pojo.TrailerRequest;
 import com.truckingsystem.pojo.TruckRequest;
 import com.truckingsystem.repository.CompanyMembershipRepository;
 import com.truckingsystem.repository.DriverRepository;
+import com.truckingsystem.repository.TrailerRepository;
 import com.truckingsystem.repository.TruckRepository;
 import com.truckingsystem.security.TenantDatabaseContext;
 import org.springframework.security.access.AccessDeniedException;
@@ -31,16 +35,19 @@ public class FleetAssetService {
 
     private final TruckRepository truckRepository;
     private final DriverRepository driverRepository;
+    private final TrailerRepository trailerRepository;
     private final CompanyMembershipRepository membershipRepository;
     private final TenantDatabaseContext tenantDatabaseContext;
 
     public FleetAssetService(
             TruckRepository truckRepository,
             DriverRepository driverRepository,
+            TrailerRepository trailerRepository,
             CompanyMembershipRepository membershipRepository,
             TenantDatabaseContext tenantDatabaseContext) {
         this.truckRepository = truckRepository;
         this.driverRepository = driverRepository;
+        this.trailerRepository = trailerRepository;
         this.membershipRepository = membershipRepository;
         this.tenantDatabaseContext = tenantDatabaseContext;
     }
@@ -76,6 +83,21 @@ public class FleetAssetService {
                 .orElseThrow(() -> new ResourceNotFoundException("Truck not found"));
         applyTruckRequest(truck, request);
         return truckRepository.save(truck);
+    }
+
+    @Transactional
+    public Trailer createTrailer(TrailerRequest request) {
+        TenantContext.Scope scope = authorizeAssetManagement();
+        Trailer trailer = new Trailer();
+        trailer.setCompanyId(scope.companyId());
+        trailer.setTrailerNumber(request.trailerNumber().trim());
+        trailer.setVin(request.vin());
+        trailer.setTrailerType(request.trailerType());
+        trailer.setLicensePlate(request.licensePlate());
+        trailer.setPlateState(request.plateState());
+        trailer.setCapacityLbs(request.capacityLbs());
+        trailer.setStatus(request.status() == null ? TrailerStatus.AVAILABLE : request.status());
+        return trailerRepository.save(trailer);
     }
 
     @Transactional(readOnly = true)

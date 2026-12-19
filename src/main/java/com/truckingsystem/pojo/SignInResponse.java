@@ -2,6 +2,7 @@ package com.truckingsystem.pojo;
 
 import com.truckingsystem.entity.UserStatus;
 
+import java.util.List;
 import java.util.UUID;
 
 public record SignInResponse(
@@ -13,5 +14,6 @@ public record SignInResponse(
         String accessToken,
         String refreshToken,
         Long expiresIn,
-        String tokenType) {
+        String tokenType,
+        List<CompanyMembershipSummary> memberships) {
 }

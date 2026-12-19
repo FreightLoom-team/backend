@@ -22,10 +22,22 @@ class H2DatabaseProfileTests {
                 SELECT COUNT(*)
                 FROM INFORMATION_SCHEMA.TABLES
                 WHERE TABLE_SCHEMA = 'PUBLIC'
-                  AND TABLE_NAME IN ('USERS', 'COMPANIES', 'COMPANY_MEMBERSHIPS', 'LOADS', 'LOAD_EVENTS')
+                  AND TABLE_NAME IN (
+                      'USERS', 'COMPANIES', 'COMPANY_MEMBERSHIPS', 'LOADS', 'LOAD_EVENTS',
+                      'COMPANY_ONBOARDING_APPLICATIONS', 'NOTIFICATIONS'
+                  )
                 """, Integer.class);
 
-        assertEquals(5, tableCount);
+        assertEquals(7, tableCount);
+
+        Integer ownerDriverColumnCount = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = 'PUBLIC'
+                  AND TABLE_NAME = 'TRUCKS'
+                  AND COLUMN_NAME = 'OWNER_DRIVER_ID'
+                """, Integer.class);
+        assertEquals(1, ownerDriverColumnCount);
     }
 
 }

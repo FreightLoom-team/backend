@@ -117,6 +117,26 @@ class TenantScopeFilterTest {
         assertTrue(response.getContentAsString().contains("Tenant access denied"));
     }
 
+    @Test
+    void allowsCompanyLookupAndApplicationSubmissionWithoutExistingMembership() throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(
+                new JwtAuthenticationToken(jwtWithoutCompanyClaim(), List.of()));
+
+        for (String[] route : List.of(
+                new String[]{"GET", "/api/v1/companies/search"},
+                new String[]{"POST", "/api/v1/company-onboarding/applications"})) {
+            MockHttpServletRequest request = new MockHttpServletRequest(route[0], route[1]);
+            request.setServletPath(route[1]);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            boolean[] chainInvoked = {false};
+
+            filter.doFilter(request, response, (req, res) -> chainInvoked[0] = true);
+
+            assertTrue(chainInvoked[0]);
+            assertEquals(200, response.getStatus());
+        }
+    }
+
     private Jwt jwt(UUID companyId) {
         Instant now = Instant.now();
         return Jwt.withTokenValue("test-token")

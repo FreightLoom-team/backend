@@ -14,6 +14,8 @@ import java.util.UUID;
 public interface DriverRepository extends Repository<Driver, UUID> {
     Driver save(Driver driver);
 
+    boolean existsByCompanyIdAndDriverCode(UUID companyId, String driverCode);
+
     Optional<Driver> findByIdAndCompanyId(UUID id, UUID companyId);
 
     Optional<Driver> findByCompanyIdAndUserId(UUID companyId, UUID userId);

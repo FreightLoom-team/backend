@@ -10,6 +10,7 @@ import com.truckingsystem.entity.MemberStatus;
 import com.truckingsystem.entity.UserAccount;
 import com.truckingsystem.entity.UserStatus;
 import com.truckingsystem.pojo.CompanyOnboardingResponse;
+import com.truckingsystem.pojo.CompanySearchResponse;
 import com.truckingsystem.pojo.CreateCompanyRequest;
 import com.truckingsystem.pojo.JoinCompanyRequest;
 import com.truckingsystem.repository.CompanyMembershipRepository;
@@ -24,6 +25,7 @@ import org.springframework.validation.annotation.Validated;
 import java.text.Normalizer;
 import java.time.Instant;
 import java.util.Locale;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -76,22 +78,19 @@ public class CompanyOnboardingService {
 
     @Transactional
     public CompanyOnboardingResponse requestToJoin(String externalSubject, JoinCompanyRequest request) {
-        if (request.requestedRole() != CompanyRole.DRIVER
-                && request.requestedRole() != CompanyRole.DISPATCHER) {
-            throw new InvalidMembershipStateException("Only DRIVER or DISPATCHER roles can request to join");
-        }
-        UserAccount user = findActiveUser(externalSubject);
-        Company company = companyRepository.findByIdAndStatus(request.companyId(), CompanyStatus.ACTIVE)
-                .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
-        tenantDatabaseContext.activate(company.getId());
-        if (membershipRepository.findByCompanyIdAndUserId(company.getId(), user.getId()).isPresent()) {
-            throw new InvalidMembershipStateException("A membership or join request already exists for this company");
-        }
-        CompanyMembership membership =
-                saveMembership(user, company.getId(), request.requestedRole(), MemberStatus.INVITED);
-        return new CompanyOnboardingResponse(
-                membership.getId(), company.getId(), company.getDisplayName(),
-                request.requestedRole(), MemberStatus.INVITED);
+        throw new InvalidMembershipStateException(
+                "Use POST /api/v1/company-onboarding/applications to submit a reviewable application");
+    }
+
+    @Transactional(readOnly = true)
+    public List<CompanySearchResponse> searchActiveCompanies(String companyName, String stateProvince) {
+        return companyRepository.findActiveByNameAndState(
+                        CompanyStatus.ACTIVE, companyName.trim(), stateProvince.trim())
+                .stream()
+                .map(company -> new CompanySearchResponse(
+                        company.getId(), company.getLegalName(), company.getDisplayName(),
+                        company.getCity(), company.getStateProvince(), company.getCountryCode()))
+                .toList();
     }
 
     private UserAccount findActiveUser(String externalSubject) {

@@ -5,6 +5,7 @@ import com.truckingsystem.common.EmailNotConfirmedException;
 import com.truckingsystem.common.ExternalIdentityProviderException;
 import com.truckingsystem.common.InvalidCredentialsException;
 import com.truckingsystem.common.InvalidSignUpRequestException;
+import com.truckingsystem.common.IdentityProviderConfigurationException;
 import com.truckingsystem.pojo.SignInRequest;
 import com.truckingsystem.pojo.SignUpRequest;
 import tools.jackson.core.JacksonException;
@@ -18,6 +19,8 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.util.Map;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import org.springframework.web.util.UriUtils;
 import java.util.regex.Pattern;
 
 @Component
@@ -29,13 +32,73 @@ public class SupabaseAuthClient {
     private final RestClient restClient;
     private final String baseUrl;
     private final String apiKey;
+    private final String serviceRoleKey;
+    private final String inviteRedirectUrl;
 
     public SupabaseAuthClient(
             @Value("${supabase.url}") String baseUrl,
-            @Value("${supabase.anon-key}") String apiKey) {
+            @Value("${supabase.anon-key}") String apiKey,
+            @Value("${supabase.service-role-key:}") String serviceRoleKey,
+            @Value("${supabase.invite-redirect-url:}") String inviteRedirectUrl) {
         this.restClient = RestClient.builder().build();
         this.baseUrl = baseUrl.replaceAll("/+$", "");
         this.apiKey = apiKey;
+        this.serviceRoleKey = serviceRoleKey;
+        this.inviteRedirectUrl = inviteRedirectUrl;
+    }
+
+    public SupabaseUser inviteUserByEmail(
+            String email, String firstName, String lastName, UUID companyId, String companyRole) {
+        if (serviceRoleKey == null || serviceRoleKey.isBlank()) {
+            throw new IdentityProviderConfigurationException(
+                    "Company email invitations are not configured; set SUPABASE_SERVICE_ROLE_KEY");
+        }
+        JsonNode user;
+        try {
+            String inviteUri = baseUrl + "/auth/v1/invite";
+            if (inviteRedirectUrl != null && !inviteRedirectUrl.isBlank()) {
+                inviteUri += "?redirect_to="
+                        + UriUtils.encodeQueryParam(inviteRedirectUrl, StandardCharsets.UTF_8);
+            }
+            var request = restClient.post()
+                    .uri(inviteUri)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header("apikey", serviceRoleKey)
+                    .header("Authorization", "Bearer " + serviceRoleKey)
+                    .body(Map.of(
+                            "email", email,
+                            "data", Map.of(
+                                    "first_name", firstName,
+                                    "last_name", lastName,
+                                    "company_id", companyId.toString(),
+                                    "company_role", companyRole)));
+            user = request.retrieve().body(JsonNode.class);
+        } catch (RestClientResponseException exception) {
+            String providerMessage = extractProviderMessage(exception.getResponseBodyAsString());
+            if (exception.getStatusCode().value() == 422
+                    || providerMessage.toLowerCase().contains("already registered")) {
+                throw new EmailAlreadyRegisteredException();
+            }
+            throw new ExternalIdentityProviderException(
+                    "Supabase could not send the invitation (HTTP " + exception.getStatusCode().value()
+                            + "): " + providerMessage,
+                    exception);
+        } catch (RuntimeException exception) {
+            if (exception instanceof EmailAlreadyRegisteredException
+                    || exception instanceof ExternalIdentityProviderException) {
+                throw exception;
+            }
+            throw new ExternalIdentityProviderException("Could not reach Supabase Auth", exception);
+        }
+        if (user == null || !user.hasNonNull("id") || !user.hasNonNull("email")) {
+            throw new ExternalIdentityProviderException("Supabase Auth returned an incomplete invitation response");
+        }
+        try {
+            UUID.fromString(user.get("id").asText());
+        } catch (IllegalArgumentException exception) {
+            throw new ExternalIdentityProviderException("Supabase Auth returned an invalid user ID", exception);
+        }
+        return new SupabaseUser(user.get("id").asText(), user.get("email").asText(), null);
     }
 
     public SupabaseUser signUp(SignUpRequest request) {

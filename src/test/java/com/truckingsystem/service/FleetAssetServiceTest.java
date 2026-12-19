@@ -4,11 +4,14 @@ import com.truckingsystem.common.TenantContext;
 import com.truckingsystem.entity.DriverStatus;
 import com.truckingsystem.entity.EmploymentType;
 import com.truckingsystem.entity.MemberStatus;
+import com.truckingsystem.entity.TrailerStatus;
 import com.truckingsystem.entity.TruckStatus;
 import com.truckingsystem.pojo.DriverRequest;
+import com.truckingsystem.pojo.TrailerRequest;
 import com.truckingsystem.pojo.TruckRequest;
 import com.truckingsystem.repository.CompanyMembershipRepository;
 import com.truckingsystem.repository.DriverRepository;
+import com.truckingsystem.repository.TrailerRepository;
 import com.truckingsystem.repository.TruckRepository;
 import com.truckingsystem.security.TenantDatabaseContext;
 import org.junit.jupiter.api.AfterEach;
@@ -28,10 +31,11 @@ import static org.mockito.Mockito.when;
 class FleetAssetServiceTest {
     private final TruckRepository trucks = mock(TruckRepository.class);
     private final DriverRepository drivers = mock(DriverRepository.class);
+    private final TrailerRepository trailers = mock(TrailerRepository.class);
     private final CompanyMembershipRepository memberships = mock(CompanyMembershipRepository.class);
     private final TenantDatabaseContext tenantDatabaseContext = mock(TenantDatabaseContext.class);
     private final FleetAssetService service =
-            new FleetAssetService(trucks, drivers, memberships, tenantDatabaseContext);
+            new FleetAssetService(trucks, drivers, trailers, memberships, tenantDatabaseContext);
 
     @AfterEach
     void clearTenantScope() {
@@ -76,6 +80,24 @@ class FleetAssetServiceTest {
     }
 
     @Test
+    void createsTrailerUnderVerifiedCompanyAndUsesAvailableStatusByDefault() {
+        UUID companyId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        TenantContext.set(companyId, userId);
+        when(memberships.existsByCompanyIdAndUserIdAndRoleInAndStatus(
+                eq(companyId), eq(userId), any(), eq(MemberStatus.ACTIVE))).thenReturn(true);
+        when(trailers.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var trailer = service.createTrailer(new TrailerRequest(
+                "TRL-100", null, "DRY_VAN", "ABC123", "CA", null, null));
+
+        assertEquals(companyId, trailer.getCompanyId());
+        assertEquals("TRL-100", trailer.getTrailerNumber());
+        assertEquals(TrailerStatus.AVAILABLE, trailer.getStatus());
+        verify(tenantDatabaseContext).activate(companyId);
+    }
+
+    @Test
     void rejectsAssetWritesFromNonManagerMembers() {
         UUID companyId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
@@ -87,5 +109,6 @@ class FleetAssetServiceTest {
                 "T-100", null, null, null, null, null, null, null, null, null)));
 
         verify(trucks, org.mockito.Mockito.never()).save(any());
+        verify(trailers, org.mockito.Mockito.never()).save(any());
     }
 }

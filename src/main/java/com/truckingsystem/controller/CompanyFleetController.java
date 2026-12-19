@@ -1,7 +1,9 @@
 package com.truckingsystem.controller;
 
 import com.truckingsystem.pojo.CompanyFleetResponse;
+import com.truckingsystem.pojo.CompanyInformationResponse;
 import com.truckingsystem.pojo.CompanyOnboardingResponse;
+import com.truckingsystem.pojo.CompanySearchResponse;
 import com.truckingsystem.pojo.CreateCompanyRequest;
 import com.truckingsystem.service.CompanyFleetService;
 import com.truckingsystem.service.CompanyOnboardingService;
@@ -47,5 +49,22 @@ public class CompanyFleetController {
             @Parameter(description = "Company name within the selected tenant", required = true)
             @RequestParam String companyName) {
         return companyFleetService.getFleetByCompanyName(companyName);
+    }
+
+    @GetMapping("/information")
+    @Operation(
+            summary = "Get company information by name and state",
+            description = "Returns the selected company's profile, active drivers and dispatchers, and trucks.")
+    public CompanyInformationResponse getCompanyInformation(
+            @RequestParam String companyName,
+            @RequestParam String stateProvince) {
+        return companyFleetService.getCompanyInformation(companyName, stateProvince);
+    }
+
+    @GetMapping("/search")
+    @Operation(summary = "Find a company", description = "Matches an active company by exact name and state for join requests.")
+    public java.util.List<CompanySearchResponse> search(
+            @RequestParam String companyName, @RequestParam String stateProvince) {
+        return companyOnboardingService.searchActiveCompanies(companyName, stateProvince);
     }
 }

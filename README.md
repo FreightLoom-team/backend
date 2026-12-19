@@ -26,11 +26,12 @@ If confirmation is enabled, the user must confirm their email and log in
 through Supabase before using protected endpoints.
 
 After logging in, a user can create a company with `POST /api/v1/companies`;
-the creator becomes its active `COMPANY_ADMIN`. A logged-in user can request
-to join an existing company as a `DRIVER` or `DISPATCHER` with
-`POST /api/v1/company-memberships/join`. The request returns `202 Accepted`
-and remains pending until an active company administrator approves it through
-`PATCH /api/v1/company-memberships/{membershipId}/activate`.
+the creator becomes its active `COMPANY_ADMIN`. To join an existing company,
+the user searches by exact company name and state, submits a driver, dispatcher,
+or contractor application, and waits for a company administrator's review.
+Company owners can also create drivers, contractors, and dispatchers directly
+from their authenticated company dashboard with
+`POST /api/v1/company-admin/members`.
 
 Signup request example (no bearer token is needed):
 
@@ -69,8 +70,8 @@ requests. A successful sign-in with a confirmed email also activates an
 `INVITED` local account.
 
 If Supabase email confirmation is disabled, the signup response may contain an
-`accessToken`; otherwise confirm the email and sign in through Supabase to
-obtain one. Signup response `companyId`, `role`, and `membershipStatus` are
+`accessToken`; otherwise confirm the email and sign in at
+`POST /api/v1/auth/signin` to obtain one. Signup response `companyId`, `role`, and `membershipStatus` are
 `null` until the user creates or joins a company.
 The new local account starts with `accountStatus: "INVITED"`. After confirming
 the email, signing in through `POST /api/v1/auth/signin` changes it to `ACTIVE`
@@ -81,7 +82,185 @@ POST /api/v1/auth/signin
 Authorization: Bearer <access_token>
 ```
 
-Company creation and join requests are available after activation.
+Company creation and join applications are available after activation.
+
+### Applying to an existing company
+
+Search for the company by exact name and state. This authenticated endpoint
+does not require the user to already belong to a company:
+
+```http
+GET /api/v1/companies/search?companyName=Haul%20Co.&stateProvince=California
+Authorization: Bearer <access-token>
+```
+
+Submit a driver-only application with `applicationType: "DRIVER"` and the
+driver profile fields. A dispatcher uses `applicationType: "DISPATCHER"` and
+may include `dispatcherPhone`; name and email come from the user's account.
+A contractor supplies both driver and truck information:
+
+Driver-only application body:
+
+```json
+{
+  "companyId": "<company-uuid-from-search>",
+  "applicationType": "DRIVER",
+  "driver": {
+    "driverCode": "DRV-101",
+    "firstName": "Casey",
+    "lastName": "Driver"
+  }
+}
+```
+
+Contractor application:
+
+```http
+POST /api/v1/company-onboarding/applications
+Authorization: Bearer <access-token>
+Content-Type: application/json
+```
+
+```json
+{
+  "companyId": "<company-uuid-from-search>",
+  "applicationType": "CONTRACTOR",
+  "driver": {
+    "driverCode": "DRV-101",
+    "firstName": "Casey",
+    "lastName": "Driver",
+    "phone": "+15551234567",
+    "email": "casey@example.com",
+    "licenseNumber": "D1234567",
+    "licenseState": "CA",
+    "licenseCountry": "US",
+    "licenseExpiryDate": "2028-06-30",
+    "dateOfBirth": "1990-04-15",
+    "emergencyContact": "Jordan Driver",
+    "emergencyPhone": "+15557654321"
+  },
+  "truck": {
+    "truckNumber": "OWNER-TRUCK-1",
+    "vin": "1M8GDM9AXKP042788",
+    "make": "Freightliner",
+    "model": "Cascadia",
+    "modelYear": 2022,
+    "licensePlate": "ABC1234",
+    "plateState": "CA",
+    "truckType": "TRACTOR",
+    "capacityLbs": 45000
+  }
+}
+```
+
+For a dispatcher, the body can be:
+
+```json
+{
+  "companyId": "<company-uuid-from-search>",
+  "applicationType": "DISPATCHER",
+  "dispatcherPhone": "+15551234567"
+}
+```
+
+Applications are not added as company members or fleet assets until approved.
+The company owner (`COMPANY_ADMIN`) receives an in-app notification and can
+review all pending applications and approve or reject them:
+
+```http
+GET /api/v1/company-onboarding/applications/pending
+Authorization: Bearer <owner-access-token>
+X-Company-Id: <company-uuid>
+```
+
+```http
+PATCH /api/v1/company-onboarding/applications/<application-uuid>/approve
+Authorization: Bearer <owner-access-token>
+X-Company-Id: <company-uuid>
+```
+
+Approval adds a dispatcher as `DISPATCHER`; driver and contractor applicants
+are added as `DRIVER`. Contractor drivers are stored with
+`employmentType: "CONTRACTOR"` and their submitted truck is linked to their
+driver profile as an owner-operated truck. Notifications are available at
+`GET /api/v1/notifications`. The legacy `/api/v1/company-memberships/join`
+route no longer creates membership requests; use the application endpoint.
+
+### Company owner adds a member
+
+The company owner can add a member from the dashboard. For a new email, the
+backend sends a Supabase invitation and returns `202 Accepted`; the membership
+stays `INVITED` until the user accepts the email invitation, confirms the
+account, signs in, and calls `POST /api/v1/company-memberships/accept` with the
+company ID. An already active local account is added immediately (`201
+Created`). New-account invites require a Supabase service-role key configured
+as `SUPABASE_SERVICE_ROLE_KEY`; optionally configure
+`SUPABASE_INVITE_REDIRECT_URL` to send users back to the frontend's invite
+acceptance page, and configure Supabase Auth email/SMTP delivery. Keep the
+service-role key server-side and never expose it to the frontend.
+
+Create a driver directly:
+
+```http
+POST /api/v1/company-admin/members
+Authorization: Bearer <owner-access-token>
+X-Company-Id: <company-uuid>
+Content-Type: application/json
+```
+
+```json
+{
+  "memberType": "DRIVER",
+  "email": "driver@example.com",
+  "firstName": "Casey",
+  "lastName": "Driver",
+  "driver": {
+    "driverCode": "DRV-201",
+    "firstName": "Casey",
+    "lastName": "Driver",
+    "phone": "+15551234567",
+    "email": "driver@example.com",
+    "licenseNumber": "D1234567",
+    "licenseState": "CA",
+    "licenseCountry": "US",
+    "licenseExpiryDate": "2028-06-30",
+    "dateOfBirth": "1990-04-15"
+  }
+}
+```
+
+For an owner-operator, use `"memberType": "CONTRACTOR"` and include the same
+`driver` details plus:
+
+```json
+{
+  "truckNumber": "OWNER-TRUCK-2",
+  "vin": "1M8GDM9AXKP042788",
+  "make": "Freightliner",
+  "model": "Cascadia",
+  "modelYear": 2022,
+  "licensePlate": "ABC1234",
+  "plateState": "CA",
+  "truckType": "TRACTOR",
+  "capacityLbs": 45000
+}
+```
+
+For a dispatcher, `memberType` is `"DISPATCHER"`; provide the `email`,
+`firstName`, and `lastName`, and omit `driver` and `truck`.
+For an invited user to accept the company membership after signing in:
+
+```http
+POST /api/v1/company-memberships/accept
+Authorization: Bearer <member-access-token>
+Content-Type: application/json
+```
+
+```json
+{
+  "companyId": "<company-uuid>"
+}
+```
 
 After signing in, a company owner can create a company:
 
@@ -111,8 +290,8 @@ Content-Type: application/json
 `stateProvince`, `postalCode`, `countryCode`, and `timeZone` are required.
 `taxIdentifier`, `website`, and `addressLine2` are optional.
 
-An authenticated driver or dispatcher requests membership using the company
-UUID returned by company creation or shared by the company:
+Legacy request format only (returns `409 Conflict`; use the application flow
+above instead):
 
 ```http
 POST /api/v1/company-memberships/join
@@ -126,10 +305,9 @@ Content-Type: application/json
 }
 ```
 
-Use `"requestedRole": "DISPATCHER"` for a dispatcher. The company admin
-approves the pending membership. After approval, a fleet manager must create
-or update the driver's company profile with the driver's local `userId` to
-enable driver actions such as pickup confirmation.
+This legacy route no longer creates a membership request. Approved driver and
+contractor applications automatically create the driver profile and link it
+to the applicant's account.
 
 Protected API requests require an issuer-signed bearer token. Tenant scope uses
 the signed `company_id` claim when present; otherwise, send the selected company
@@ -153,17 +331,37 @@ values use `BigDecimal`/`NUMERIC` and carry explicit currency codes.
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `POST` | `/api/v1/companies` | Create a company; creator becomes company admin |
-| `POST` | `/api/v1/company-memberships/join` | Request to join as driver or dispatcher |
-| `GET` | `/api/v1/company-memberships/pending` | List pending join requests for company admins |
-| `PATCH` | `/api/v1/company-memberships/{membershipId}/activate` | Approve a pending join request |
+| `POST` | `/api/v1/company-admin/members` | Owner creates driver/contractor/dispatcher or invites a new email |
+| `GET` | `/api/v1/companies/search` | Find an active company by exact name and state |
+| `POST` | `/api/v1/company-onboarding/applications` | Submit a driver, dispatcher, or contractor application |
+| `GET` | `/api/v1/company-onboarding/applications/pending` | Review pending applications as company admin |
+| `PATCH` | `/api/v1/company-onboarding/applications/{applicationId}/approve` | Approve and create membership/profile/assets |
+| `PATCH` | `/api/v1/company-onboarding/applications/{applicationId}/reject` | Reject a pending application |
+| `GET` | `/api/v1/notifications` | List in-app notifications for the selected company |
+| `PATCH` | `/api/v1/notifications/{notificationId}/read` | Mark an in-app notification as read |
+| `POST` | `/api/v1/company-memberships/join` | Deprecated; returns `409 Conflict` |
 
-Creation and join requests require a valid bearer token but do not require an
-`X-Company-Id` header. Company creation returns the new company ID; share this
-ID with prospective employees. Join requests remain pending until an active
-company admin approves them.
-Admins can review requests using the pending-memberships endpoint (which
-includes the applicant's name, email, requested role, and `membershipId`) and
-approve the returned `membershipId` using the activation endpoint.
+Company creation, company search, application submission, and owner-managed
+member creation require a valid
+bearer token but do not require existing company membership. The owner uses
+the selected company tenant (`X-Company-Id` if the token has no company claim)
+to review applications and notifications. Application approval creates the
+appropriate membership and, for drivers, the driver profile. Contractor
+approval additionally creates and links the submitted truck.
+
+Retrieve the selected company's profile and active team/fleet by exact company
+name and state:
+
+```http
+GET /api/v1/companies/information?companyName=Haul%20Co.&stateProvince=California
+Authorization: Bearer <access-token>
+X-Company-Id: <company-uuid>
+```
+
+`X-Company-Id` can be omitted when the JWT contains the `company_id` claim.
+The company name and state must match that selected company. The response
+includes the company contact/address, active driver summaries, active
+dispatchers, and non-inactive trucks; it omits license numbers and VINs.
 
 ## Fleet assets
 
@@ -178,11 +376,13 @@ from the request body. Use `INACTIVE` status rather than deleting records.
 | `GET` | `/api/v1/trucks/{truckId}` | Get a truck |
 | `POST` | `/api/v1/trucks` | Create a truck |
 | `PUT` | `/api/v1/trucks/{truckId}` | Replace truck details/status |
+| `POST` | `/api/v1/trailers` | Create a trailer |
 | `GET` | `/api/v1/drivers` | List company drivers |
 | `GET` | `/api/v1/drivers/{driverId}` | Get a driver |
 | `POST` | `/api/v1/drivers` | Create a driver |
 | `PUT` | `/api/v1/drivers/{driverId}` | Replace driver details/status |
 | `GET` | `/api/v1/companies/fleet?companyName={companyName}` | Get company profile, drivers, trucks, and trailers |
+| `GET` | `/api/v1/companies/information?companyName={companyName}&stateProvince={state}` | Get company profile, active drivers, dispatchers, and trucks |
 
 All endpoints require a bearer token and either a `company_id` claim or an
 `X-Company-Id` header for the company the user is acting in. Membership is
@@ -208,6 +408,11 @@ Driver records accept `driverCode`, `firstName`, and `lastName`, plus optional
 contact, license, emergency-contact, employment-type, status, and `userId`
 fields. Link `userId` to an active company member with the `DRIVER` role so that
 the driver can confirm pickup for assigned loads.
+
+For owners creating people from the company dashboard, use
+`POST /api/v1/company-admin/members` for a driver, dispatcher, or contractor
+(a driver with an attached truck). Use `POST /api/v1/trucks` or
+`POST /api/v1/trailers` to add standalone fleet assets.
 
 ## Loads
 

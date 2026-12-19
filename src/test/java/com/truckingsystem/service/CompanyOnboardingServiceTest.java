@@ -9,6 +9,7 @@ import com.truckingsystem.entity.MemberStatus;
 import com.truckingsystem.entity.UserAccount;
 import com.truckingsystem.entity.UserStatus;
 import com.truckingsystem.pojo.CreateCompanyRequest;
+import com.truckingsystem.pojo.CompanySearchResponse;
 import com.truckingsystem.pojo.JoinCompanyRequest;
 import com.truckingsystem.repository.CompanyMembershipRepository;
 import com.truckingsystem.repository.CompanyRepository;
@@ -17,6 +18,7 @@ import com.truckingsystem.security.TenantDatabaseContext;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -85,32 +87,13 @@ class CompanyOnboardingServiceTest {
     }
 
     @Test
-    void createsPendingDriverJoinRequest() {
+    void requiresDetailedApplicationsForCompanyJoinRequests() {
         UUID userId = UUID.randomUUID();
         UUID companyId = UUID.randomUUID();
-        UserAccount user = activeUser(userId);
-        Company company = new Company();
-        company.setId(companyId);
-        company.setDisplayName("Haul Co.");
-        when(users.findByExternalSubjectAndStatus("subject", UserStatus.ACTIVE)).thenReturn(Optional.of(user));
-        when(companies.findByIdAndStatus(companyId, CompanyStatus.ACTIVE)).thenReturn(Optional.of(company));
-        when(memberships.findByCompanyIdAndUserId(companyId, userId)).thenReturn(Optional.empty());
-        when(memberships.save(any(CompanyMembership.class))).thenAnswer(invocation -> {
-            CompanyMembership membership = invocation.getArgument(0);
-            membership.setId(UUID.randomUUID());
-            return membership;
-        });
-
-        var response = service.requestToJoin("subject", new JoinCompanyRequest(companyId, CompanyRole.DRIVER));
-
-        assertEquals(companyId, response.companyId());
-        assertEquals(CompanyRole.DRIVER, response.role());
-        assertEquals(MemberStatus.INVITED, response.membershipStatus());
-        var membershipCaptor = org.mockito.ArgumentCaptor.forClass(CompanyMembership.class);
-        verify(memberships).save(membershipCaptor.capture());
-        assertEquals(membershipCaptor.getValue().getId(), response.membershipId());
-        assertEquals(userId, membershipCaptor.getValue().getUserId());
-        assertEquals(MemberStatus.INVITED, membershipCaptor.getValue().getStatus());
+        assertThrows(InvalidMembershipStateException.class, () -> service.requestToJoin(
+                "subject", new JoinCompanyRequest(companyId, CompanyRole.DRIVER)));
+        verify(users, never()).findByExternalSubjectAndStatus(any(), any());
+        verify(memberships, never()).save(any(CompanyMembership.class));
     }
 
     @Test
@@ -120,6 +103,26 @@ class CompanyOnboardingServiceTest {
 
         verify(users, never()).findByExternalSubjectAndStatus(any(), any());
         verify(memberships, never()).save(any(CompanyMembership.class));
+    }
+
+    @Test
+    void searchesActiveCompaniesByExactNameAndState() {
+        UUID companyId = UUID.randomUUID();
+        Company company = new Company();
+        company.setId(companyId);
+        company.setLegalName("Haul Company LLC");
+        company.setDisplayName("Haul Co.");
+        company.setCity("Oakland");
+        company.setStateProvince("California");
+        company.setCountryCode("US");
+        when(companies.findActiveByNameAndState(CompanyStatus.ACTIVE, "Haul Co.", "California"))
+                .thenReturn(List.of(company));
+
+        List<CompanySearchResponse> matches = service.searchActiveCompanies("Haul Co.", "California");
+
+        assertEquals(1, matches.size());
+        assertEquals(companyId, matches.getFirst().companyId());
+        assertEquals("California", matches.getFirst().stateProvince());
     }
 
     private UserAccount activeUser(UUID userId) {
